@@ -1,23 +1,61 @@
 # Agentic Dev Toolkit
 
-An early-stage, local-first toolkit for coordinating AI-assisted software development. No account or API key required for the initial Kanban.
+Local-first, MIT-licensed toolkit for coordinating AI coding agents. Early prototype v0.2.0.
 
-## Quick start
-Clone or download this repository and open `index.html` in a browser. Create tasks, assign agents by name, specify dependencies by task ID, and move tasks through the board. Data stays in browser local storage (not encrypted). Export JSON backups to keep your work portable.
+## Try it
 
-## Implemented
-- Five-column Kanban with task creation, editing, deletion and status changes.
-- Manual agent assignments, task IDs and dependency checks.
-- JSON import/export and local persistence.
-- Reusable [coordination](skills/coordination.md) and [review](skills/review.md) instructions.
+Requires Node.js 20+ and Git. Install from source (not published on npm yet):
 
-## Roadmap (not implemented)
-- Dependency graph and parallel task planning.
-- Claude Code and Codex adapters for real agent execution.
-- Git integration, shared storage, project memory and token reporting.
-- Automated quality gates and human approvals.
+```sh
+git clone https://github.com/KroumZ/agentic-dev-toolkit.git
+cd agentic-dev-toolkit
+npm install -g .
+```
 
-## Contributing
-Open an issue or submit a pull request. Never commit secrets, proprietary code or personal data. Include reproduction steps for bugs and test changes locally.
+From your own Git repository root:
 
-Early prototype; not yet production-ready. MIT license.
+```sh
+adt init
+adt task add "Implement authentication"
+adt agent assign 1 codex
+adt task add "Add authentication tests"
+adt task depend 2 1
+adt agent assign 2 claude
+adt plan
+adt start
+```
+
+Open http://127.0.0.1:4173. The dashboard shares project state with the terminal; use a second terminal for commands. The original standalone demo is index.html.
+
+## Run agents (experimental)
+
+Install and configure the official Codex or Claude Code CLI separately, using authentication permitted by the provider. No credentials are collected by this toolkit. Review the tasks before running:
+
+```sh
+adt run 1 --yes
+adt run --parallel --yes
+adt status
+```
+
+Requires a Git repository with an existing commit. Up to three eligible tasks run in separate worktrees from HEAD. Worktrees are not a security sandbox. Review agent permissions, logs and changes before committing or merging. The toolkit never automatically pushes or merges. Exit success sends a task to Review, not Done. Manually integrate and test changes before marking Done; dependent tasks start from current HEAD, not unmerged worktrees. On Windows, executable wrappers may require WSL or native executable installation. Live provider integration has not been validated.
+
+```sh
+adt task move 1 Done
+adt memory set "Project conventions and context"
+adt memory show
+npm test
+```
+
+Local state, logs and worktrees live in .adt/ (ignored in this repository; add .adt/ to your own project's ignore rules). Logs and memory are plaintext; do not store secrets. A crash may leave an active task or stale lock requiring manual recovery. Never remove a lock while a writer is active.
+
+## Current features
+
+CLI, shared local Kanban, dependency checks, manual agent assignment, bounded parallel launch, Git worktrees, log files, project notes, explicit launch approval, reusable coordination and review instructions in skills/.
+
+## Roadmap
+
+Automated quality gates, structured token metrics, agent cancellation/recovery, MCP server, dependency graph, GitHub Pages demo and npm distribution. Contributions welcome.
+
+## License
+
+MIT.
