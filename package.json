@@ -1,6 +1,6 @@
 {
   "name": "agentic-dev-toolkit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "bin": {
     "adt": "cli.mjs"
