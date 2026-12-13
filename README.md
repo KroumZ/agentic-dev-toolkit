@@ -1,6 +1,6 @@
 # Agentic Dev Toolkit
 
-Local-first, MIT-licensed toolkit for coordinating AI coding agents. Early prototype v0.2.0.
+Local-first, MIT-licensed toolkit for coordinating AI coding agents. Early prototype v0.3.0.
 
 ## Try it
 
@@ -59,3 +59,7 @@ Automated quality gates, structured token metrics, agent cancellation/recovery, 
 ## License
 
 MIT.
+
+## Context optimization
+
+`adt context "task description"` ranks tracked source paths and matching line numbers locally, without model calls. Agent prompts automatically include bounded path hints; ranking is lexical, not semantic. `adt route "task description"` suggests a method and agent using local rules, not Jev. Pi can be assigned with `adt agent assign 1 pi` if its official CLI is installed and authenticated. Pi execution is experimental and may have broad tool permissions; only run trusted tasks in an isolated environment. Jev integration and token benchmarks remain planned. No token savings have been measured.
