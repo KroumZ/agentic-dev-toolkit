@@ -1,1 +1,351 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agentic Dev Toolkit</title><style>body{font:16px system-ui;background:#111827;color:#eee;margin:24px}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}section,article{background:#243047;padding:12px;border-radius:8px}article{background:#364761;margin:8px 0}input,select,button{padding:9px;margin:4px;max-width:95%}</style><h1>Agentic Dev Toolkit</h1><p>Local project board · launch agents from your terminal</p><form><input id="title" required placeholder="Task"><select id="agent"><option value="">Unassigned</option><option>codex</option><option>claude</option><option>pi</option></select><input id="deps" placeholder="Dependency IDs"><button>Add task</button></form><p id="msg" role="status"></p><main></main><script>const token='__TOKEN__',states=['Backlog','Ready','In progress','Review','Done'];const $=s=>document.querySelector(s);async function api(url,data){const r=await fetch(url,{headers:{'x-adt-token':token,'content-type':'application/json'},...(data?{method:'POST',body:JSON.stringify(data)}:{})});const v=await r.json();if(!r.ok)throw Error(v.error);return v}async function refresh(){try{const b=await api('/api/board');const main=$('main');main.replaceChildren();for(const state of states){const col=document.createElement('section');const h=document.createElement('h2');h.textContent=state;col.append(h);for(const t of b.tasks.filter(t=>t.state===state)){const card=document.createElement('article');const p=document.createElement('p');p.textContent='#'+t.id+' '+t.title+' · '+(t.agent||'Unassigned')+' · deps: '+t.deps.join(', ');card.append(p);if(state!=='In progress'){const select=document.createElement('select');for(const s of states.filter(s=>s!=='In progress')){const o=document.createElement('option');o.textContent=s;o.selected=s===state;select.append(o)}select.onchange=async()=>{try{await api('/api/task',{id:t.id,state:select.value});await refresh()}catch(e){$('#msg').textContent=e.message;await refresh()}};card.append(select)}col.append(card)}main.append(col)}}catch(e){$('#msg').textContent=e.message}}$('form').onsubmit=async e=>{e.preventDefault();try{await api('/api/task',{title:$('#title').value,agent:$('#agent').value,deps:$('#deps').value.split(',').filter(x=>x.trim()).map(Number)});e.target.reset();await refresh()}catch(e){$('#msg').textContent=e.message}};refresh();setInterval(()=>{if(!document.querySelector('main').contains(document.activeElement))refresh()},3000)</script>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Agentic Dev Toolkit</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --card: #334155;
+      --border: #475569;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #4ade80;
+      --warn: #fbbf24;
+      --err: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font: 14px/1.4 system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 20px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    h1 { margin: 0; font-size: 20px; }
+    .meta { color: var(--muted); font-size: 13px; display: flex; gap: 10px; flex-wrap: wrap; }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text);
+    }
+    .pill.ok { border-color: var(--ok); color: var(--ok); }
+    .pill.err { border-color: var(--err); color: var(--err); }
+    .pill.warn { border-color: var(--warn); color: var(--warn); }
+    form {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    input, select, button {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font: inherit;
+    }
+    button {
+      cursor: pointer;
+      background: #0284c7;
+      border-color: #0284c7;
+      font-weight: 600;
+    }
+    button.secondary {
+      background: transparent;
+      border-color: var(--border);
+      font-weight: 500;
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+    #msg { min-height: 20px; color: var(--err); margin: 4px 0 12px; }
+    main {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      align-items: start;
+    }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    section h2 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    article {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      margin-bottom: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .title { font-weight: 600; margin: 0; word-break: break-word; }
+    .badges { display: flex; flex-wrap: wrap; gap: 4px; }
+    .error-text { color: var(--err); font-size: 12px; margin: 0; word-break: break-word; }
+    .actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .actions select { padding: 4px 6px; font-size: 12px; }
+    #log-panel {
+      margin-top: 16px;
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: none;
+    }
+    #log-panel.open { display: block; }
+    #log-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    #log-content {
+      margin: 0;
+      max-height: 320px;
+      overflow: auto;
+      font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #e2e8f0;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Agentic Dev Toolkit</h1>
+      <div class="meta">
+        <span>Local project board · launch agents from your terminal</span>
+      </div>
+    </div>
+    <div class="meta" id="project-meta"></div>
+  </header>
+
+  <form id="add-form">
+    <input id="title" required placeholder="Task title">
+    <select id="agent">
+      <option value="">Unassigned</option>
+      <option value="codex">codex</option>
+      <option value="claude">claude</option>
+      <option value="pi">pi</option>
+    </select>
+    <input id="deps" placeholder="Dependency IDs (e.g. 1,2)">
+    <button type="submit">Add task</button>
+  </form>
+
+  <p id="msg" role="status"></p>
+  <main></main>
+
+  <div id="log-panel" aria-live="polite">
+    <div id="log-header">
+      <strong id="log-title">Logs</strong>
+      <button type="button" class="secondary" id="log-close">Close</button>
+    </div>
+    <pre id="log-content"></pre>
+  </div>
+
+  <script>
+    const token = '__TOKEN__';
+    const states = ['Backlog', 'Ready', 'In progress', 'Review', 'Done'];
+    const $ = (sel) => document.querySelector(sel);
+
+    function pill(text, cls = '') {
+      const span = document.createElement('span');
+      span.className = cls ? `pill ${cls}` : 'pill';
+      span.textContent = text;
+      return span;
+    }
+
+    function formatDuration(ms) {
+      if (typeof ms !== 'number' || !Number.isFinite(ms)) return '';
+      if (ms < 1000) return `${ms}ms`;
+      const s = ms / 1000;
+      return s < 60 ? `${s.toFixed(1)}s` : `${Math.floor(s / 60)}m${Math.round(s % 60)}s`;
+    }
+
+    async function api(url, data) {
+      const res = await fetch(url, {
+        headers: { 'x-adt-token': token, 'content-type': 'application/json' },
+        ...(data ? { method: 'POST', body: JSON.stringify(data) } : {}),
+      });
+      const payload = await res.json();
+      if (!res.ok) throw Error(payload.error || `HTTP ${res.status}`);
+      return payload;
+    }
+
+    async function showLogs(id) {
+      try {
+        const data = await api(`/api/task/${id}/logs`);
+        $('#log-title').textContent = `Task #${id} logs${data.logFile ? ` (${data.logFile})` : ''}`;
+        $('#log-content').textContent = data.content || '(empty log)';
+        $('#log-panel').classList.add('open');
+      } catch (err) {
+        $('#msg').textContent = err.message;
+      }
+    }
+
+    $('#log-close').onclick = () => $('#log-panel').classList.remove('open');
+
+    async function refresh() {
+      try {
+        const board = await api('/api/board');
+        const meta = $('#project-meta');
+        meta.replaceChildren(
+          pill(`mode: ${board.mode === 'jev' ? 'jev' : 'local'}`),
+          ...(board.gate ? [pill(`gate: ${board.gate}`)] : []),
+        );
+
+        const main = $('main');
+        main.replaceChildren();
+
+        for (const state of states) {
+          const items = board.tasks.filter((t) => t.state === state);
+          const col = document.createElement('section');
+          const heading = document.createElement('h2');
+          const label = document.createElement('span');
+          label.textContent = state;
+          const count = document.createElement('span');
+          count.textContent = String(items.length);
+          heading.append(label, count);
+          col.append(heading);
+
+          for (const task of items) {
+            const card = document.createElement('article');
+            const title = document.createElement('p');
+            title.className = 'title';
+            title.textContent = `#${task.id} ${task.title}`;
+            card.append(title);
+
+            const badges = document.createElement('div');
+            badges.className = 'badges';
+            badges.append(pill(task.agent || 'unassigned'));
+            if (task.deps && task.deps.length) {
+              badges.append(pill(`deps: ${task.deps.join(',')}`));
+            }
+            if (task.decision && task.decision.method) {
+              badges.append(pill(`${task.decision.method} (${task.decision.source})`));
+            }
+            if (task.exitCode !== undefined) {
+              badges.append(pill(`exit ${task.exitCode}`, task.exitCode === 0 ? 'ok' : 'err'));
+            }
+            if (task.gate) {
+              badges.append(pill(`gate: ${task.gate.passed ? 'pass' : 'fail'}`, task.gate.passed ? 'ok' : 'err'));
+            }
+            if (task.durationMs !== undefined) {
+              badges.append(pill(formatDuration(task.durationMs)));
+            }
+            if (task.metrics && task.metrics.totalTokens) {
+              badges.append(pill(`${task.metrics.totalTokens} tok`));
+            }
+            card.append(badges);
+
+            if (task.error) {
+              const err = document.createElement('p');
+              err.className = 'error-text';
+              err.textContent = task.error;
+              card.append(err);
+            }
+
+            const actions = document.createElement('div');
+            actions.className = 'actions';
+            if (state !== 'In progress') {
+              const select = document.createElement('select');
+              for (const optionState of states.filter((s) => s !== 'In progress')) {
+                const option = document.createElement('option');
+                option.textContent = optionState;
+                option.selected = optionState === state;
+                select.append(option);
+              }
+              select.onchange = async () => {
+                try {
+                  $('#msg').textContent = '';
+                  await api('/api/task', { id: task.id, state: select.value });
+                  await refresh();
+                } catch (err) {
+                  $('#msg').textContent = err.message;
+                  await refresh();
+                }
+              };
+              actions.append(select);
+            } else {
+              actions.append(pill('running', 'warn'));
+            }
+
+            if (task.logFile) {
+              const btn = document.createElement('button');
+              btn.type = 'button';
+              btn.className = 'secondary';
+              btn.textContent = 'Logs';
+              btn.onclick = () => showLogs(task.id);
+              actions.append(btn);
+            }
+
+            card.append(actions);
+            col.append(card);
+          }
+
+          main.append(col);
+        }
+      } catch (err) {
+        $('#msg').textContent = err.message;
+      }
+    }
+
+    $('#add-form').onsubmit = async (event) => {
+      event.preventDefault();
+      try {
+        $('#msg').textContent = '';
+        const deps = $('#deps').value
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean)
+          .map(Number);
+        await api('/api/task', {
+          title: $('#title').value,
+          agent: $('#agent').value,
+          deps,
+        });
+        event.target.reset();
+        await refresh();
+      } catch (err) {
+        $('#msg').textContent = err.message;
+      }
+    };
+
+    refresh();
+    setInterval(() => {
+      if (!document.querySelector('main').contains(document.activeElement)) {
+        refresh();
+      }
+    }, 3000);
+  </script>
+</body>
+</html>
