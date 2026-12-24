@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { decide, piArgs, extractJsonArray, scoutPaths, parseAgentMetrics } from '../integrations.mjs';
+import { decide, piArgs, extractJsonArray, scoutPaths, parseAgentMetrics, unwrapNodeCmdShim } from '../integrations.mjs';
 
 test('Jev disabled never contacts provider', async () => {
   const r = await decide('security audit', {
@@ -120,4 +120,36 @@ test('parseAgentMetrics extracts usage from Claude JSON and Codex JSONL', () => 
   });
 
   assert.equal(parseAgentMetrics('plain text output'), null);
+});
+
+test('unwrapNodeCmdShim resolves npm and simple node .cmd wrappers', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'adt-shim-'));
+  try {
+    const pkgBin = join(dir, 'node_modules', '@openai', 'codex', 'bin');
+    mkdirSync(pkgBin, { recursive: true });
+    const target = join(pkgBin, 'codex.js');
+    writeFileSync(target, 'console.log("ok");\n');
+
+    const npmShim = join(dir, 'codex.cmd');
+    writeFileSync(
+      npmShim,
+      [
+        '@ECHO off',
+        'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*',
+      ].join('\r\n'),
+    );
+    assert.equal(unwrapNodeCmdShim(npmShim), target);
+
+    const simpleScript = join(dir, 'fake-codex.mjs');
+    writeFileSync(simpleScript, 'console.log("ok");\n');
+    const simpleShim = join(dir, 'simple.cmd');
+    writeFileSync(simpleShim, '@echo off\r\nnode "%~dp0\\fake-codex.mjs" %*\r\n');
+    assert.equal(unwrapNodeCmdShim(simpleShim), simpleScript);
+
+    const nativeShim = join(dir, 'other.cmd');
+    writeFileSync(nativeShim, '@echo off\r\nsome-binary.exe %*\r\n');
+    assert.equal(unwrapNodeCmdShim(nativeShim), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

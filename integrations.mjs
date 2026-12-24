@@ -1,4 +1,6 @@
-import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
 import { context, route } from './context.mjs';
 
 const JEV_ENDPOINT = 'https://api.typesafe.ai/v1/systemone';
@@ -287,6 +289,75 @@ export function parseAgentMetrics(logText) {
   return Object.keys(metrics).length ? metrics : null;
 }
 
+export function resolveCommand(name, env = process.env) {
+  if (typeof name !== 'string' || !name.trim()) return null;
+  if (process.platform !== 'win32') {
+    const result = spawnSync('which', [name], { encoding: 'utf8', env, shell: false });
+    if (result.status !== 0) return null;
+    const first = result.stdout.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
+    return first || null;
+  }
+
+  const result = spawnSync('where.exe', [name], { encoding: 'utf8', env, shell: false });
+  if (result.status !== 0) return null;
+  const candidates = result.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (!candidates.length) return null;
+
+  // Prefer native executables over .cmd/.bat shims, and ignore .ps1 scripts.
+  const exe = candidates.find((item) => /\.(?:exe|com)$/i.test(item));
+  if (exe) return exe;
+  const cmd = candidates.find((item) => /\.(?:cmd|bat)$/i.test(item));
+  if (cmd) return cmd;
+  return candidates.find((item) => !/\.ps1$/i.test(item)) || null;
+}
+
+export function unwrapNodeCmdShim(cmdPath) {
+  try {
+    const content = fs.readFileSync(cmdPath, 'utf8');
+    const dir = path.dirname(cmdPath);
+    const match = content.match(
+      /(?:"%_prog%"|"%dp0%\\node\.exe"|node(?:\.exe)?)\s+"([^"]+\.(?:[cm]?js))"\s+%\*/i,
+    );
+    if (!match) return null;
+    const expanded = match[1]
+      .replace(/(?:%dp0%|%~dp0)\\?/gi, `${dir}${path.sep}`)
+      .replaceAll('\\', path.sep);
+    const target = path.resolve(expanded);
+    if (fs.existsSync(target) && fs.statSync(target).isFile()) {
+      return target;
+    }
+  } catch {
+    // Fall back to shell execution if shim cannot be inspected.
+  }
+  return null;
+}
+
+export function resolveSpawn(name, args = [], env = process.env) {
+  const resolved = resolveCommand(name, env);
+  if (!resolved) {
+    return { command: name, args, shell: false, found: false };
+  }
+
+  if (process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(resolved)) {
+    const unwrapped = unwrapNodeCmdShim(resolved);
+    if (unwrapped) {
+      return {
+        command: process.execPath,
+        args: [unwrapped, ...args],
+        shell: false,
+        found: true,
+        resolved,
+      };
+    }
+    return { command: resolved, args, shell: true, found: true, resolved };
+  }
+
+  return { command: resolved, args, shell: false, found: true, resolved };
+}
+
 function runPi(cwd, args) {
   return new Promise((resolve, reject) => {
     let output = '';
@@ -296,11 +367,12 @@ function runPi(cwd, args) {
     const env = Object.fromEntries(
       Object.entries(process.env).filter(([key]) => key !== 'TYPESAFE_API_KEY'),
     );
+    const spec = resolveSpawn('pi', args, env);
 
-    const child = spawn('pi', args, {
+    const child = spawn(spec.command, spec.args, {
       cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
-      shell: false,
+      shell: spec.shell,
       env,
     });
 

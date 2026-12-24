@@ -10,7 +10,7 @@ import {
   mkdirSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, delimiter } from 'node:path';
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -87,11 +87,10 @@ test('CLI dry-run, end-to-end launch with fake codex, logs, diff, gate, and clea
     initGitRepo(cwd);
 
     // Create a fake codex executable that edits app.js and outputs JSONL metrics
-    const fakeCodex = join(binDir, 'codex');
+    const fakeScript = join(binDir, 'fake-codex.mjs');
     writeFileSync(
-      fakeCodex,
+      fakeScript,
       [
-        '#!/usr/bin/env node',
         'import fs from "node:fs";',
         'const prompt = process.argv[process.argv.length - 1];',
         'if (!prompt.includes("Guidelines:")) { process.exit(2); }',
@@ -100,9 +99,17 @@ test('CLI dry-run, end-to-end launch with fake codex, logs, diff, gate, and clea
         'console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 120, output_tokens: 30 } }));',
       ].join('\n'),
     );
-    chmodSync(fakeCodex, 0o755);
 
-    const env = { ...process.env, PATH: `${binDir}:${process.env.PATH}` };
+    if (process.platform === 'win32') {
+      writeFileSync(join(binDir, 'codex.cmd'), '@echo off\r\nnode "%~dp0\\fake-codex.mjs" %*\r\n');
+    } else {
+      const fakeCodex = join(binDir, 'codex');
+      writeFileSync(fakeCodex, `#!/bin/sh\nexec "${process.execPath}" "${fakeScript}" "$@"\n`);
+      chmodSync(fakeCodex, 0o755);
+    }
+
+    const pathKey = Object.keys(process.env).find((key) => key.toLowerCase() === 'path') || 'PATH';
+    const env = { ...process.env, [pathKey]: `${binDir}${delimiter}${process.env[pathKey] || ''}` };
 
     assert.equal(runCli(cwd, ['init'], env).status, 0);
     assert.equal(runCli(cwd, ['task', 'add', 'Update greet app.js', '--agent', 'codex'], env).status, 0);
@@ -262,7 +269,16 @@ test('Dashboard HTTP server returns proper status codes and serves logs', async 
     assert.equal(addRes.status, 200);
     assert.equal((await addRes.json()).id, 2);
   } finally {
-    if (server) server.kill('SIGTERM');
-    rmSync(cwd, { recursive: true, force: true });
+    if (server && server.exitCode === null) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 2_000);
+        server.once('exit', () => {
+          clearTimeout(timer);
+          resolve();
+        });
+        server.kill('SIGTERM');
+      });
+    }
+    rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

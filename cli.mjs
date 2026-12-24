@@ -6,7 +6,7 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { context, hints } from './context.mjs';
-import { decide, scoutPaths, piArgs, parseAgentMetrics } from './integrations.mjs';
+import { decide, scoutPaths, piArgs, parseAgentMetrics, resolveCommand, resolveSpawn } from './integrations.mjs';
 
 const TOOLKIT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const root = process.cwd();
@@ -261,9 +261,7 @@ function ensureGitRepoRoot() {
 }
 
 function commandExists(name) {
-  const checker = process.platform === 'win32' ? 'where' : 'which';
-  const result = spawnSync(checker, [name], { stdio: 'ignore', shell: false });
-  return result.status === 0;
+  return Boolean(resolveCommand(name));
 }
 
 function buildAgentArgs(agent, prompt) {
@@ -503,6 +501,7 @@ async function launchTask(id, { flags, values }) {
       memory: taskSnapshot.memory,
     });
     const args = buildAgentArgs(taskSnapshot.agent, prompt);
+    const spawnSpec = resolveSpawn(taskSnapshot.agent, args);
 
     fs.mkdirSync(logsDir, { recursive: true });
     const logFd = fs.openSync(fullLogFile, 'a');
@@ -510,10 +509,10 @@ async function launchTask(id, { flags, values }) {
 
     try {
       exitCode = await new Promise((resolve, reject) => {
-        const child = spawn(taskSnapshot.agent, args, {
+        const child = spawn(spawnSpec.command, spawnSpec.args, {
           cwd: work,
           stdio: ['ignore', logFd, logFd],
-          shell: false,
+          shell: spawnSpec.shell,
         });
         activeChildren.set(Number(id), child);
 
@@ -636,8 +635,8 @@ function runDoctor(flags) {
   }
 
   for (const agent of VALID_AGENTS) {
-    const installed = commandExists(agent);
-    addCheck(`agent:${agent}`, installed, installed ? 'found in PATH' : 'not installed (optional)');
+    const resolved = resolveCommand(agent);
+    addCheck(`agent:${agent}`, Boolean(resolved), resolved ? `found: ${resolved}` : 'not installed (optional)');
   }
 
   const hasJevKey = Boolean(process.env.TYPESAFE_API_KEY);
