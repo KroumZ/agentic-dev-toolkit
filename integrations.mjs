@@ -4,97 +4,171 @@ import { spawn, spawnSync } from 'node:child_process';
 import { context, route } from './context.mjs';
 
 const JEV_ENDPOINT = 'https://api.typesafe.ai/v1/systemone';
-const JEV_TIMEOUT_MS = 10_000;
+const GEMINI_DECISIONS_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/decisions';
+const GEMINI_DECISION_MODEL = 'gemini-decision-2';
+const DECISION_TIMEOUT_MS = 10_000;
 const PI_TIMEOUT_MS = 45_000;
 const PI_MAX_OUTPUT_BYTES = 64_000;
 const PI_MAX_STDERR_BYTES = 4_096;
 
-const METHODS = {
+export const METHODS = {
   'security-review': 'Security audit and evidence',
   'test-first': 'Regression or test driven change',
   'design-first': 'Architecture and migration plan',
   'targeted-implementation': 'Focused implementation',
 };
 
-const AGENTS = {
+export const AGENTS = {
   codex: 'Implementation and tests',
   claude: 'Architecture and complex review',
   pi: 'Lightweight exploration and small focused tasks',
 };
 
+const DECISION_QUESTIONS = {
+  method: {
+    type: 'choice',
+    instructions: 'Choose the appropriate engineering workflow for this task.',
+    criteria: METHODS,
+  },
+  agent: {
+    type: 'choice',
+    instructions: 'Suggest the role best suited to this task; not permission to execute.',
+    criteria: AGENTS,
+  },
+  scout: {
+    type: 'noul',
+    instructions: 'Would a read-only semantic code exploration pass materially help this task?',
+  },
+};
+
+function sanitizeProbMap(raw, allowed) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out = {};
+  for (const key of Object.keys(allowed)) {
+    const val = raw[key];
+    if (typeof val === 'number' && Number.isFinite(val)) out[key] = val;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function normalizeDecision(payload, { source, defaultModel, fallback }) {
+  const methodAnswer = payload.answers?.method;
+  const agentAnswer = payload.answers?.agent;
+  const scoutAnswer = payload.answers?.scout;
+
+  const isConfident = (answer, allowed) =>
+    Boolean(answer) &&
+    Object.hasOwn(allowed, answer.choice) &&
+    typeof answer.confidence === 'number' &&
+    answer.confidence >= 0.65;
+
+  const inputTokens = payload.usage?.total_input_tokens ?? payload.usage?.input_tokens;
+  const outputTokens = payload.usage?.total_output_tokens ?? payload.usage?.output_tokens;
+  const scoutProb = typeof scoutAnswer?.noul === 'number' && Number.isFinite(scoutAnswer.noul)
+    ? scoutAnswer.noul
+    : undefined;
+  const methodProbs = sanitizeProbMap(methodAnswer?.probabilities, METHODS);
+  const agentProbs = sanitizeProbMap(agentAnswer?.probabilities, AGENTS);
+
+  const result = {
+    method: isConfident(methodAnswer, METHODS) ? methodAnswer.choice : fallback.method,
+    agent: isConfident(agentAnswer, AGENTS) ? agentAnswer.choice : fallback.agent,
+    scout: scoutProb !== undefined && scoutProb >= 0.75 && scoutProb <= 1,
+    source,
+    model: payload.model || defaultModel,
+    usage: {
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+    },
+    confidence: {
+      method: methodAnswer?.confidence,
+      agent: agentAnswer?.confidence,
+    },
+  };
+
+  if (methodProbs || agentProbs || scoutProb !== undefined) {
+    result.probabilities = {
+      ...(methodProbs ? { method: methodProbs } : {}),
+      ...(agentProbs ? { agent: agentProbs } : {}),
+      ...(scoutProb !== undefined ? { scout: scoutProb } : {}),
+    };
+  }
+
+  return result;
+}
+
 export async function decide(
   query,
-  { enabled = false, key = process.env.TYPESAFE_API_KEY, fetcher = globalThis.fetch } = {},
+  {
+    enabled = false,
+    provider,
+    key,
+    geminiKey = process.env.GEMINI_API_KEY,
+    model,
+    fetcher = globalThis.fetch,
+  } = {},
 ) {
   const fallback = { ...route(query), source: 'local' };
-  if (!enabled) return fallback;
-  if (!key) return { ...fallback, reason: 'missing-key' };
+  const resolvedProvider = provider || (enabled ? 'jev' : 'local');
+  if (resolvedProvider === 'local') return fallback;
 
-  try {
-    const response = await fetcher(JEV_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
-      },
-      redirect: 'error',
-      signal: AbortSignal.timeout(JEV_TIMEOUT_MS),
-      body: JSON.stringify({
-        model: 'jev-latest',
-        state: String(query ?? '').slice(0, 2000),
-        questions: {
-          method: {
-            type: 'choice',
-            instructions: 'Choose the appropriate engineering workflow for this task.',
-            criteria: METHODS,
-          },
-          agent: {
-            type: 'choice',
-            instructions: 'Suggest the role best suited to this task; not permission to execute.',
-            criteria: AGENTS,
-          },
-          scout: {
-            type: 'noul',
-            instructions: 'Would a read-only semantic code exploration pass materially help this task?',
-          },
+  const text = String(query ?? '').slice(0, 2000);
+
+  if (resolvedProvider === 'gemini') {
+    const apiKey = key ?? geminiKey;
+    if (!apiKey) return { ...fallback, reason: 'missing-key', provider: 'gemini' };
+    const geminiModel = model || GEMINI_DECISION_MODEL;
+    try {
+      const response = await fetcher(GEMINI_DECISIONS_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          'x-goog-api-key': apiKey,
+          'Content-Type': 'application/json',
         },
-      }),
-    });
-
-    if (!response.ok) throw Error(`HTTP ${response.status}`);
-
-    const payload = await response.json();
-    const methodAnswer = payload.answers?.method;
-    const agentAnswer = payload.answers?.agent;
-    const scoutAnswer = payload.answers?.scout;
-
-    const isConfident = (answer, allowed) =>
-      Boolean(answer) &&
-      Object.hasOwn(allowed, answer.choice) &&
-      typeof answer.confidence === 'number' &&
-      answer.confidence >= 0.65;
-
-    return {
-      method: isConfident(methodAnswer, METHODS) ? methodAnswer.choice : fallback.method,
-      agent: isConfident(agentAnswer, AGENTS) ? agentAnswer.choice : fallback.agent,
-      scout:
-        typeof scoutAnswer?.noul === 'number' &&
-        scoutAnswer.noul >= 0.75 &&
-        scoutAnswer.noul <= 1,
-      source: 'jev',
-      model: payload.model,
-      usage: {
-        input_tokens: payload.usage?.input_tokens,
-        output_tokens: payload.usage?.output_tokens,
-      },
-      confidence: {
-        method: methodAnswer?.confidence,
-        agent: agentAnswer?.confidence,
-      },
-    };
-  } catch (err) {
-    return { ...fallback, reason: 'jev-unavailable', detail: err?.message };
+        redirect: 'error',
+        signal: AbortSignal.timeout(DECISION_TIMEOUT_MS),
+        body: JSON.stringify({
+          model: geminiModel,
+          input: text,
+          questions: DECISION_QUESTIONS,
+        }),
+      });
+      if (!response.ok) throw Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      return normalizeDecision(payload, { source: 'gemini', defaultModel: geminiModel, fallback });
+    } catch (err) {
+      return { ...fallback, reason: 'gemini-unavailable', detail: err?.message };
+    }
   }
+
+  if (resolvedProvider === 'jev') {
+    const apiKey = key ?? process.env.TYPESAFE_API_KEY;
+    if (!apiKey) return { ...fallback, reason: 'missing-key', provider: 'jev' };
+    const jevModel = model || 'jev-latest';
+    try {
+      const response = await fetcher(JEV_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        redirect: 'error',
+        signal: AbortSignal.timeout(DECISION_TIMEOUT_MS),
+        body: JSON.stringify({
+          model: jevModel,
+          state: text,
+          questions: DECISION_QUESTIONS,
+        }),
+      });
+      if (!response.ok) throw Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      return normalizeDecision(payload, { source: 'jev', defaultModel: jevModel, fallback });
+    } catch (err) {
+      return { ...fallback, reason: 'jev-unavailable', detail: err?.message };
+    }
+  }
+
+  return fallback;
 }
 
 export function piArgs(prompt, { scout = false } = {}) {

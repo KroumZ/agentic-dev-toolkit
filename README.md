@@ -78,17 +78,23 @@ MIT.
 
 `adt context "task description"` ranks tracked source paths and matching line numbers locally, without model calls. Source files containing `lock` in their name (such as `block.js`, `clock.ts`, or `unlock.py`) are preserved; lockfiles (`package-lock.json`, `yarn.lock`, `*.lock`, etc.), `.env*`, `*.min.*`, and `private.key` are excluded. Agent prompts automatically include bounded path hints; ranking is lexical, not semantic. `adt route "task description"` suggests a method and agent using local rules, not Jev. Pi can be assigned with `adt agent assign 1 pi` if its official CLI is installed and authenticated. Pi execution is experimental and may have broad tool permissions; only run trusted tasks in an isolated environment. Token benchmarks remain planned. No token savings have been measured.
 
-## Jev + Pi (opt-in)
+## Decision Router (Local / Jev / Gemini Decision 2) + Pi (opt-in)
 
-Install and configure Pi from https://pi.dev/ separately. Set `TYPESAFE_API_KEY` in your environment using a key from https://console.typesafe.ai/ (never commit it). Jev is a hosted, potentially billable service.
+The dashboard (`adt start`) includes an interactive **Decision Router** panel to switch providers, inspect calibrated probabilities and candidate files, create tasks with the suggested agent, and reassign `Backlog`/`Ready` tasks inline.
+
+Install and configure Pi from https://pi.dev/ separately. For hosted decision routing (all opt-in, never commit keys):
+
+- **Jev (TypeSafe)**: set `TYPESAFE_API_KEY` from https://console.typesafe.ai/.
+- **Gemini Decision 2 (Google AI Studio)**: set `GEMINI_API_KEY` from https://aistudio.google.com/. Uses `POST https://generativelanguage.googleapis.com/v1beta/decisions` (`model: gemini-decision-2`, zero output tokens). Free-tier API content may be used by Google to improve products; paid-tier content is not. Google AI Plus/Pro/Ultra consumer subscriptions do not cover Decisions API calls.
 
 - `adt mode` / `adt mode show` — Show the active project routing mode (`local` by default).
 - `adt mode local` — Persist local rule-based routing.
 - `adt mode jev --yes` — Persist opt-in Jev routing for the project.
-- Override per command with `--local` or `--jev` (for example `adt route "task" --jev` or `adt run 1 --yes --local`).
+- `adt mode gemini --yes` — Persist opt-in Gemini Decision 2 routing for the project.
+- Override per command with `--local`, `--jev`, or `--gemini` (for example `adt route "task" --gemini` or `adt run 1 --yes --local`).
 
-`adt route "task description" --jev` sends the task description to TypeSafe, not the repository contents, and returns typed method and agent suggestions plus reported token usage. Low-confidence decisions fall back to local rules; suggestions never override explicit agent assignment.
+`adt route "task description" --gemini` (or `--jev`) sends the task description, not repository contents, and returns typed method/agent suggestions, calibrated probabilities (when returned by the provider), and reported token usage. Low-confidence decisions fall back to local rules; suggestions never override explicit agent assignment.
 
 `adt scout "task description" --yes` uses Pi in a read-only tool configuration to select up to eight existing candidate paths. Pi may send source contents to its configured model provider; use only with approved data. This is not a filesystem sandbox. Extensions and session persistence are disabled for the scout. Invalid output, timeouts, and provider errors fall back to local ranking (fenced JSON arrays emitted by Pi are extracted cleanly, and bounded `stderr` details are reported on failure).
 
-`adt run 1 --yes --jev --auto-scout` invokes Jev before execution and only runs Pi scouting if Jev judges it useful. `--scout` explicitly requests Pi scouting instead. Both are off by default. `adt status` shows stored task decisions, duration, gate status, and parsed token usage; the JSON board also records Jev usage and scout source. No automatic agent reassignment or claims of measured savings. Live API and CLI tests remain necessary.
+`adt run 1 --yes --gemini --auto-scout` (or `--jev`) runs the decision call before execution and only triggers Pi scouting if `scout` probability meets the threshold. `--scout` explicitly requests Pi scouting instead. Both are off by default. `adt status` shows stored task decisions, duration, gate status, and parsed token usage; the JSON board also records provider usage and scout source. No automatic agent reassignment or claims of measured savings. Live API and CLI tests remain necessary.

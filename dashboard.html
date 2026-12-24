@@ -7,100 +7,246 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg: #0f172a;
-      --surface: #1e293b;
-      --card: #334155;
-      --border: #475569;
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --card: #243044;
+      --border: #334155;
       --text: #f1f5f9;
       --muted: #94a3b8;
       --accent: #38bdf8;
+      --accent-strong: #0284c7;
+      --gemini: #a78bfa;
       --ok: #4ade80;
       --warn: #fbbf24;
       --err: #f87171;
     }
     * { box-sizing: border-box; }
     body {
-      font: 14px/1.4 system-ui, -apple-system, sans-serif;
+      font: 14px/1.45 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
       background: var(--bg);
       color: var(--text);
       margin: 0;
       padding: 20px;
     }
+    .container { max-width: 1400px; margin: 0 auto; }
     header {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
-      align-items: baseline;
+      align-items: center;
       gap: 12px;
       margin-bottom: 16px;
     }
-    h1 { margin: 0; font-size: 20px; }
-    .meta { color: var(--muted); font-size: 13px; display: flex; gap: 10px; flex-wrap: wrap; }
+    h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
+    h2 { margin: 0; font-size: 14px; }
+    .subtitle { color: var(--muted); font-size: 13px; margin-top: 2px; }
+    .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .pill {
-      display: inline-block;
-      padding: 2px 8px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
       border-radius: 999px;
-      background: var(--surface);
+      background: var(--surface-2);
       border: 1px solid var(--border);
       font-size: 12px;
       color: var(--text);
+      white-space: nowrap;
     }
-    .pill.ok { border-color: var(--ok); color: var(--ok); }
-    .pill.err { border-color: var(--err); color: var(--err); }
-    .pill.warn { border-color: var(--warn); color: var(--warn); }
-    form {
+    .pill.ok { border-color: rgba(74, 222, 128, 0.5); color: var(--ok); }
+    .pill.err { border-color: rgba(248, 113, 113, 0.5); color: var(--err); }
+    .pill.warn { border-color: rgba(251, 191, 36, 0.5); color: var(--warn); }
+    .pill.gemini { border-color: rgba(167, 139, 250, 0.6); color: var(--gemini); }
+    .pill.muted { color: var(--muted); }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      display: inline-block;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 16px;
+    }
+    .panel-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .segmented {
+      display: inline-flex;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .segmented button {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-weight: 500;
+      font-size: 12px;
+    }
+    .segmented button.active {
+      background: var(--surface-2);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+    }
+    .segmented button.active.gemini { color: var(--gemini); }
+    .row {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
-      margin-bottom: 12px;
+      align-items: center;
     }
+    .grow { flex: 1 1 280px; }
     input, select, button {
-      background: var(--surface);
+      background: var(--surface-2);
       color: var(--text);
       border: 1px solid var(--border);
-      border-radius: 6px;
+      border-radius: 7px;
       padding: 8px 10px;
       font: inherit;
     }
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
     button {
       cursor: pointer;
-      background: #0284c7;
-      border-color: #0284c7;
+      background: var(--accent-strong);
+      border-color: var(--accent-strong);
       font-weight: 600;
+      transition: opacity 0.15s;
     }
+    button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
     button.secondary {
       background: transparent;
       border-color: var(--border);
       font-weight: 500;
+      color: var(--text);
+    }
+    button.small {
       padding: 4px 8px;
       font-size: 12px;
     }
-    #msg { min-height: 20px; color: var(--err); margin: 4px 0 12px; }
-    main {
+    #msg { min-height: 18px; color: var(--err); margin: 4px 0 10px; font-size: 13px; }
+    #msg.ok { color: var(--ok); }
+    #router-result {
+      margin-top: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    #router-result.open { display: flex; }
+    .router-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+    }
+    .metric-card {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .metric-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+    .metric-value { font-size: 16px; font-weight: 700; }
+    .prob-list { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+    .prob-row {
+      display: grid;
+      grid-template-columns: 1fr 42px;
+      gap: 6px;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .prob-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .prob-track {
+      grid-column: 1 / -1;
+      height: 5px;
+      background: var(--bg);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: -2px;
+    }
+    .prob-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 999px;
+    }
+    .prob-fill.gemini { background: var(--gemini); }
+    .prob-fill.ok { background: var(--ok); }
+    .prob-pct { text-align: right; font-variant-numeric: tabular-nums; }
+    .file-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .file-chip {
+      font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      color: #cbd5e1;
+    }
+    .router-footer {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    main {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
       gap: 12px;
       align-items: start;
     }
     section {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 12px;
       padding: 12px;
     }
     section h2 {
       margin: 0 0 10px;
-      font-size: 14px;
+      font-size: 12px;
       display: flex;
       justify-content: space-between;
       color: var(--muted);
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.06em;
     }
     article {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: 9px;
       padding: 10px;
       margin-bottom: 8px;
       display: flex;
@@ -110,13 +256,13 @@
     .title { font-weight: 600; margin: 0; word-break: break-word; }
     .badges { display: flex; flex-wrap: wrap; gap: 4px; }
     .error-text { color: var(--err); font-size: 12px; margin: 0; word-break: break-word; }
-    .actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; }
     .actions select { padding: 4px 6px; font-size: 12px; }
     #log-panel {
       margin-top: 16px;
       background: #020617;
       border: 1px solid var(--border);
-      border-radius: 10px;
+      border-radius: 12px;
       padding: 12px;
       display: none;
     }
@@ -131,7 +277,7 @@
       margin: 0;
       max-height: 320px;
       overflow: auto;
-      font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
       white-space: pre-wrap;
       word-break: break-word;
       color: #e2e8f0;
@@ -139,48 +285,96 @@
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <h1>Agentic Dev Toolkit</h1>
-      <div class="meta">
-        <span>Local project board · launch agents from your terminal</span>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Agentic Dev Toolkit</h1>
+        <div class="subtitle">Local project board · Decision 2 / Jev / Local routing · launch agents from your terminal</div>
+      </div>
+      <div class="meta" id="project-meta"></div>
+    </header>
+
+    <div class="panel" id="router-panel">
+      <div class="panel-header">
+        <div>
+          <h2>Decision Router</h2>
+          <div class="subtitle">Test routing probabilities before creating or running a task</div>
+        </div>
+        <div class="row">
+          <div class="segmented" role="group" aria-label="Routing provider">
+            <button type="button" data-mode="local">Local</button>
+            <button type="button" data-mode="jev">Jev</button>
+            <button type="button" data-mode="gemini">Gemini Decision 2</button>
+          </div>
+          <button type="button" class="secondary small" id="set-default-mode">Set default</button>
+        </div>
+      </div>
+
+      <form id="route-form" class="row">
+        <input id="route-query" class="grow" required placeholder="Describe a task (e.g. Audit authentication security or Add unit tests for parser)">
+        <button type="submit" id="route-submit">Analyze</button>
+        <button type="button" class="secondary" id="route-create" disabled>Create task</button>
+      </form>
+
+      <div id="router-result">
+        <div class="router-grid" id="router-cards"></div>
+        <div id="router-files"></div>
+        <div class="router-footer" id="router-footer"></div>
       </div>
     </div>
-    <div class="meta" id="project-meta"></div>
-  </header>
 
-  <form id="add-form">
-    <input id="title" required placeholder="Task title">
-    <select id="agent">
-      <option value="">Unassigned</option>
-      <option value="codex">codex</option>
-      <option value="claude">claude</option>
-      <option value="pi">pi</option>
-    </select>
-    <input id="deps" placeholder="Dependency IDs (e.g. 1,2)">
-    <button type="submit">Add task</button>
-  </form>
-
-  <p id="msg" role="status"></p>
-  <main></main>
-
-  <div id="log-panel" aria-live="polite">
-    <div id="log-header">
-      <strong id="log-title">Logs</strong>
-      <button type="button" class="secondary" id="log-close">Close</button>
+    <div class="panel">
+      <form id="add-form" class="row">
+        <input id="title" class="grow" required placeholder="New task title">
+        <select id="agent">
+          <option value="">Unassigned</option>
+          <option value="codex">codex</option>
+          <option value="claude">claude</option>
+          <option value="pi">pi</option>
+        </select>
+        <input id="deps" placeholder="Dependency IDs (e.g. 1,2)">
+        <button type="submit">Add task</button>
+      </form>
     </div>
-    <pre id="log-content"></pre>
+
+    <p id="msg" role="status"></p>
+    <main></main>
+
+    <div id="log-panel" aria-live="polite">
+      <div id="log-header">
+        <strong id="log-title">Logs</strong>
+        <button type="button" class="secondary small" id="log-close">Close</button>
+      </div>
+      <pre id="log-content"></pre>
+    </div>
   </div>
 
   <script>
     const token = '__TOKEN__';
     const states = ['Backlog', 'Ready', 'In progress', 'Review', 'Done'];
+    const agentOptions = ['', 'codex', 'claude', 'pi'];
     const $ = (sel) => document.querySelector(sel);
 
-    function pill(text, cls = '') {
+    let selectedProvider = 'local';
+    let providerInitialized = false;
+    let lastDecision = null;
+    let lastQuery = '';
+
+    function setMessage(text, isOk = false) {
+      const el = $('#msg');
+      el.textContent = text || '';
+      el.className = isOk ? 'ok' : '';
+    }
+
+    function pill(text, cls = '', withDot = false) {
       const span = document.createElement('span');
       span.className = cls ? `pill ${cls}` : 'pill';
-      span.textContent = text;
+      if (withDot) {
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        span.append(dot);
+      }
+      span.append(text);
       return span;
     }
 
@@ -189,6 +383,19 @@
       if (ms < 1000) return `${ms}ms`;
       const s = ms / 1000;
       return s < 60 ? `${s.toFixed(1)}s` : `${Math.floor(s / 60)}m${Math.round(s % 60)}s`;
+    }
+
+    function formatPct(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) return '';
+      return `${Math.round(value * 100)}%`;
+    }
+
+    function syncModeButtons() {
+      document.querySelectorAll('.segmented button[data-mode]').forEach((btn) => {
+        const mode = btn.dataset.mode;
+        btn.classList.toggle('active', mode === selectedProvider);
+        btn.classList.toggle('gemini', mode === 'gemini' && mode === selectedProvider);
+      });
     }
 
     async function api(url, data) {
@@ -201,6 +408,186 @@
       return payload;
     }
 
+    function renderProbList(probMap, accentClass = '') {
+      if (!probMap || typeof probMap !== 'object') return null;
+      const entries = Object.entries(probMap).sort((a, b) => b[1] - a[1]);
+      if (!entries.length) return null;
+
+      const list = document.createElement('div');
+      list.className = 'prob-list';
+      for (const [label, val] of entries) {
+        const row = document.createElement('div');
+        row.className = 'prob-row';
+        const name = document.createElement('span');
+        name.className = 'prob-name';
+        name.textContent = label;
+        const pct = document.createElement('span');
+        pct.className = 'prob-pct';
+        pct.textContent = formatPct(val);
+        const track = document.createElement('div');
+        track.className = 'prob-track';
+        const fill = document.createElement('div');
+        fill.className = accentClass ? `prob-fill ${accentClass}` : 'prob-fill';
+        fill.style.width = `${Math.max(0, Math.min(100, val * 100))}%`;
+        track.append(fill);
+        row.append(name, pct, track);
+        list.append(row);
+      }
+      return list;
+    }
+
+    function renderDecision(result) {
+      const d = result.decision;
+      const accent = d.source === 'gemini' ? 'gemini' : '';
+      const cards = $('#router-cards');
+      cards.replaceChildren();
+
+      // Method card
+      const methodCard = document.createElement('div');
+      methodCard.className = 'metric-card';
+      const methodLbl = document.createElement('div');
+      methodLbl.className = 'metric-label';
+      methodLbl.append('Method', d.confidence?.method !== undefined ? formatPct(d.confidence.method) : 'rule');
+      const methodVal = document.createElement('div');
+      methodVal.className = 'metric-value';
+      methodVal.textContent = d.method;
+      methodCard.append(methodLbl, methodVal);
+      const methodProbs = renderProbList(d.probabilities?.method, accent);
+      if (methodProbs) methodCard.append(methodProbs);
+      cards.append(methodCard);
+
+      // Agent card
+      const agentCard = document.createElement('div');
+      agentCard.className = 'metric-card';
+      const agentLbl = document.createElement('div');
+      agentLbl.className = 'metric-label';
+      agentLbl.append('Suggested Agent', d.confidence?.agent !== undefined ? formatPct(d.confidence.agent) : 'rule');
+      const agentVal = document.createElement('div');
+      agentVal.className = 'metric-value';
+      agentVal.textContent = d.agent;
+      agentCard.append(agentLbl, agentVal);
+      const agentProbs = renderProbList(d.probabilities?.agent, accent);
+      if (agentProbs) agentCard.append(agentProbs);
+      cards.append(agentCard);
+
+      // Scout card
+      const scoutCard = document.createElement('div');
+      scoutCard.className = 'metric-card';
+      const scoutLbl = document.createElement('div');
+      scoutLbl.className = 'metric-label';
+      const scoutProb = d.probabilities?.scout;
+      scoutLbl.append('Pi Scout Pass', scoutProb !== undefined ? formatPct(scoutProb) : 'n/a');
+      const scoutVal = document.createElement('div');
+      scoutVal.className = 'metric-value';
+      scoutVal.textContent = d.scout ? 'Recommended' : 'Skip';
+      scoutCard.append(scoutLbl, scoutVal);
+      if (scoutProb !== undefined) {
+        const list = renderProbList({ 'Threshold 75%': scoutProb }, d.scout ? 'ok' : accent);
+        if (list) scoutCard.append(list);
+      }
+      cards.append(scoutCard);
+
+      // Candidate files
+      const filesBox = $('#router-files');
+      filesBox.replaceChildren();
+      if (Array.isArray(result.files) && result.files.length) {
+        const fileList = document.createElement('div');
+        fileList.className = 'file-list';
+        for (const entry of result.files) {
+          const chip = document.createElement('span');
+          chip.className = 'file-chip';
+          chip.textContent = entry.lines?.length
+            ? `${entry.path}:${entry.lines.join(',')}`
+            : entry.path;
+          fileList.append(chip);
+        }
+        filesBox.append(fileList);
+      }
+
+      // Footer metadata
+      const footer = $('#router-footer');
+      const left = document.createElement('div');
+      left.className = 'meta';
+      left.append(pill(`source: ${d.source}`, d.source === 'gemini' ? 'gemini' : d.source === 'jev' ? 'ok' : 'muted'));
+      if (d.model) left.append(pill(d.model));
+      if (d.usage?.input_tokens !== undefined) {
+        const out = d.usage.output_tokens ?? 0;
+        left.append(pill(`${d.usage.input_tokens} in / ${out} out tok`));
+      }
+      if (d.reason) {
+        left.append(pill(`fallback: ${d.reason}`, 'warn'));
+      }
+      const right = document.createElement('span');
+      if (d.detail) right.textContent = d.detail;
+      footer.replaceChildren(left, right);
+
+      $('#router-result').classList.add('open');
+      $('#route-create').disabled = false;
+    }
+
+    document.querySelectorAll('.segmented button[data-mode]').forEach((btn) => {
+      btn.onclick = () => {
+        selectedProvider = btn.dataset.mode;
+        syncModeButtons();
+      };
+    });
+
+    $('#set-default-mode').onclick = async () => {
+      try {
+        setMessage('');
+        let confirm = true;
+        if (selectedProvider === 'jev' || selectedProvider === 'gemini') {
+          const warning = selectedProvider === 'gemini'
+            ? 'Enable Gemini Decision 2 as default? Task descriptions are sent to Google AI (free-tier content may be used to improve products).'
+            : 'Enable Jev as default? Task descriptions are sent to TypeSafe (potentially billable).';
+          confirm = window.confirm(warning);
+          if (!confirm) return;
+        }
+        await api('/api/mode', { mode: selectedProvider, confirm });
+        setMessage(`Default mode set to ${selectedProvider}.`, true);
+        await refresh();
+      } catch (err) {
+        setMessage(err.message);
+      }
+    };
+
+    $('#route-form').onsubmit = async (event) => {
+      event.preventDefault();
+      const query = $('#route-query').value.trim();
+      if (!query) return;
+      const submitBtn = $('#route-submit');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Analyzing...';
+      try {
+        setMessage('');
+        const result = await api('/api/route', { query, mode: selectedProvider });
+        lastDecision = result.decision;
+        lastQuery = query;
+        renderDecision(result);
+      } catch (err) {
+        setMessage(err.message);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Analyze';
+      }
+    };
+
+    $('#route-create').onclick = async () => {
+      if (!lastQuery || !lastDecision) return;
+      try {
+        setMessage('');
+        await api('/api/task', {
+          title: lastQuery,
+          agent: lastDecision.agent || '',
+          deps: [],
+        });
+        setMessage(`Task created and assigned to ${lastDecision.agent || 'unassigned'}.`, true);
+        await refresh();
+      } catch (err) {
+        setMessage(err.message);
+      }
+    };
+
     async function showLogs(id) {
       try {
         const data = await api(`/api/task/${id}/logs`);
@@ -208,7 +595,7 @@
         $('#log-content').textContent = data.content || '(empty log)';
         $('#log-panel').classList.add('open');
       } catch (err) {
-        $('#msg').textContent = err.message;
+        setMessage(err.message);
       }
     }
 
@@ -217,11 +604,29 @@
     async function refresh() {
       try {
         const board = await api('/api/board');
+        const activeMode = ['jev', 'gemini'].includes(board.mode) ? board.mode : 'local';
+        if (!providerInitialized) {
+          selectedProvider = activeMode;
+          providerInitialized = true;
+          syncModeButtons();
+        }
+
         const meta = $('#project-meta');
-        meta.replaceChildren(
-          pill(`mode: ${board.mode === 'jev' ? 'jev' : 'local'}`),
+        const envPills = [
+          pill(`mode: ${activeMode}`, activeMode === 'gemini' ? 'gemini' : ''),
           ...(board.gate ? [pill(`gate: ${board.gate}`)] : []),
-        );
+        ];
+        if (board.env) {
+          envPills.push(
+            pill('GEMINI_KEY', board.env.hasGeminiKey ? 'ok' : 'muted', true),
+            pill('TYPESAFE_KEY', board.env.hasTypesafeKey ? 'ok' : 'muted', true),
+          );
+          for (const name of ['codex', 'claude', 'pi']) {
+            const ok = Boolean(board.env.agents?.[name]);
+            envPills.push(pill(name, ok ? 'ok' : 'muted', true));
+          }
+        }
+        meta.replaceChildren(...envPills);
 
         const main = $('main');
         main.replaceChildren();
@@ -251,7 +656,8 @@
               badges.append(pill(`deps: ${task.deps.join(',')}`));
             }
             if (task.decision && task.decision.method) {
-              badges.append(pill(`${task.decision.method} (${task.decision.source})`));
+              const cls = task.decision.source === 'gemini' ? 'gemini' : '';
+              badges.append(pill(`${task.decision.method} (${task.decision.source})`, cls));
             }
             if (task.exitCode !== undefined) {
               badges.append(pill(`exit ${task.exitCode}`, task.exitCode === 0 ? 'ok' : 'err'));
@@ -277,24 +683,46 @@
             const actions = document.createElement('div');
             actions.className = 'actions';
             if (state !== 'In progress') {
-              const select = document.createElement('select');
+              const stateSelect = document.createElement('select');
               for (const optionState of states.filter((s) => s !== 'In progress')) {
                 const option = document.createElement('option');
                 option.textContent = optionState;
                 option.selected = optionState === state;
-                select.append(option);
+                stateSelect.append(option);
               }
-              select.onchange = async () => {
+              stateSelect.onchange = async () => {
                 try {
-                  $('#msg').textContent = '';
-                  await api('/api/task', { id: task.id, state: select.value });
+                  setMessage('');
+                  await api('/api/task', { id: task.id, state: stateSelect.value });
                   await refresh();
                 } catch (err) {
-                  $('#msg').textContent = err.message;
+                  setMessage(err.message);
                   await refresh();
                 }
               };
-              actions.append(select);
+              actions.append(stateSelect);
+
+              if (state === 'Backlog' || state === 'Ready') {
+                const agentSelect = document.createElement('select');
+                for (const opt of agentOptions) {
+                  const option = document.createElement('option');
+                  option.value = opt;
+                  option.textContent = opt || 'unassigned';
+                  option.selected = (task.agent || '') === opt;
+                  agentSelect.append(option);
+                }
+                agentSelect.onchange = async () => {
+                  try {
+                    setMessage('');
+                    await api('/api/task', { id: task.id, agent: agentSelect.value });
+                    await refresh();
+                  } catch (err) {
+                    setMessage(err.message);
+                    await refresh();
+                  }
+                };
+                actions.append(agentSelect);
+              }
             } else {
               actions.append(pill('running', 'warn'));
             }
@@ -302,7 +730,7 @@
             if (task.logFile) {
               const btn = document.createElement('button');
               btn.type = 'button';
-              btn.className = 'secondary';
+              btn.className = 'secondary small';
               btn.textContent = 'Logs';
               btn.onclick = () => showLogs(task.id);
               actions.append(btn);
@@ -315,14 +743,14 @@
           main.append(col);
         }
       } catch (err) {
-        $('#msg').textContent = err.message;
+        setMessage(err.message);
       }
     }
 
     $('#add-form').onsubmit = async (event) => {
       event.preventDefault();
       try {
-        $('#msg').textContent = '';
+        setMessage('');
         const deps = $('#deps').value
           .split(',')
           .map((x) => x.trim())
@@ -336,7 +764,7 @@
         event.target.reset();
         await refresh();
       } catch (err) {
-        $('#msg').textContent = err.message;
+        setMessage(err.message);
       }
     };
 

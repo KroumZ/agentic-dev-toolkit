@@ -153,3 +153,71 @@ test('unwrapNodeCmdShim resolves npm and simple node .cmd wrappers', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Gemini Decision 2 uses v1beta/decisions wire contract, probabilities, and usage', async () => {
+  const result = await decide('Audit auth security', {
+    provider: 'gemini',
+    key: 'test-gemini-key',
+    fetcher: async (url, req) => {
+      assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/decisions');
+      assert.equal(req.headers['x-goog-api-key'], 'test-gemini-key');
+      const body = JSON.parse(req.body);
+      assert.equal(body.model, 'gemini-decision-2');
+      assert.equal(body.input, 'Audit auth security');
+      assert.equal(body.questions.method.type, 'choice');
+      assert.equal(body.questions.scout.type, 'noul');
+      return {
+        ok: true,
+        json: async () => ({
+          model: 'gemini-decision-2',
+          answers: {
+            method: {
+              choice: 'security-review',
+              confidence: 0.94,
+              probabilities: {
+                'security-review': 0.94,
+                'test-first': 0.03,
+                'design-first': 0.02,
+                'targeted-implementation': 0.01,
+              },
+            },
+            agent: {
+              choice: 'pi',
+              confidence: 0.4, // below 0.65 -> falls back to local rule ('claude' for security)
+              probabilities: { codex: 0.3, claude: 0.3, pi: 0.4 },
+            },
+            scout: { noul: 0.997 },
+          },
+          usage: { total_input_tokens: 180, total_output_tokens: 0 },
+        }),
+      };
+    },
+  });
+
+  assert.equal(result.source, 'gemini');
+  assert.equal(result.model, 'gemini-decision-2');
+  assert.equal(result.method, 'security-review');
+  assert.equal(result.agent, 'claude'); // fallback due to low confidence
+  assert.equal(result.scout, true);
+  assert.equal(result.usage.input_tokens, 180);
+  assert.equal(result.usage.output_tokens, 0);
+  assert.equal(result.probabilities.method['security-review'], 0.94);
+  assert.equal(result.probabilities.scout, 0.997);
+});
+
+test('Gemini Decision 2 handles missing key and network failures gracefully', async () => {
+  const missing = await decide('add tests', { provider: 'gemini', geminiKey: '' });
+  assert.equal(missing.source, 'local');
+  assert.equal(missing.reason, 'missing-key');
+  assert.equal(missing.provider, 'gemini');
+
+  const failed = await decide('add tests', {
+    provider: 'gemini',
+    key: 'test-key',
+    fetcher: async () => {
+      throw Error('timeout');
+    },
+  });
+  assert.equal(failed.source, 'local');
+  assert.equal(failed.reason, 'gemini-unavailable');
+});

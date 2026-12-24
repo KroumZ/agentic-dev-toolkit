@@ -57,7 +57,11 @@ test('CLI task lifecycle, dependency gating, flags, and mode/gate config', () =>
     assert.notEqual(runCli(cwd, ['mode', 'jev']).status, 0);
     assert.equal(runCli(cwd, ['mode', 'jev', '--yes']).status, 0);
     assert.equal(runCli(cwd, ['mode', 'show']).stdout.trim(), 'jev');
+    assert.notEqual(runCli(cwd, ['mode', 'gemini']).status, 0);
+    assert.equal(runCli(cwd, ['mode', 'gemini', '--yes']).status, 0);
+    assert.equal(runCli(cwd, ['mode', 'show']).stdout.trim(), 'gemini');
     assert.notEqual(runCli(cwd, ['mode', 'show', '--local', '--jev']).status, 0);
+    assert.notEqual(runCli(cwd, ['mode', 'show', '--jev', '--gemini']).status, 0);
     assert.equal(runCli(cwd, ['mode', 'local']).status, 0);
 
     // Gate checks
@@ -255,11 +259,47 @@ test('Dashboard HTTP server returns proper status codes and serves logs', async 
 
     const boardRes = await fetch(`${base}/api/board`, { headers: { 'x-adt-token': token } });
     assert.equal(boardRes.status, 200);
-    assert.equal((await boardRes.json()).tasks.length, 1);
+    const boardJson = await boardRes.json();
+    assert.equal(boardJson.tasks.length, 1);
+    assert.equal(typeof boardJson.env.hasGeminiKey, 'boolean');
+    assert.equal(typeof boardJson.env.agents.codex, 'boolean');
+
+    const modeReject = await fetch(`${base}/api/mode`, {
+      method: 'POST',
+      headers: { 'x-adt-token': token, 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'gemini' }),
+    });
+    assert.equal(modeReject.status, 400);
+
+    const modeOk = await fetch(`${base}/api/mode`, {
+      method: 'POST',
+      headers: { 'x-adt-token': token, 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'gemini', confirm: true }),
+    });
+    assert.equal(modeOk.status, 200);
+    assert.equal((await modeOk.json()).mode, 'gemini');
+
+    const routeRes = await fetch(`${base}/api/route`, {
+      method: 'POST',
+      headers: { 'x-adt-token': token, 'content-type': 'application/json' },
+      body: JSON.stringify({ query: 'Audit authentication security', mode: 'local' }),
+    });
+    assert.equal(routeRes.status, 200);
+    const routeJson = await routeRes.json();
+    assert.equal(routeJson.decision.method, 'security-review');
+    assert.equal(routeJson.decision.agent, 'claude');
 
     const logsRes = await fetch(`${base}/api/task/1/logs`, { headers: { 'x-adt-token': token } });
     assert.equal(logsRes.status, 200);
     assert.match((await logsRes.json()).content, /hello from agent log/);
+
+    const reassignRes = await fetch(`${base}/api/task`, {
+      method: 'POST',
+      headers: { 'x-adt-token': token, 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 1, agent: 'pi' }),
+    });
+    assert.equal(reassignRes.status, 200);
+    assert.equal((await reassignRes.json()).agent, 'pi');
 
     const addRes = await fetch(`${base}/api/task`, {
       method: 'POST',

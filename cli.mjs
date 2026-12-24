@@ -231,12 +231,12 @@ function moveTask(board, id, state) {
 }
 
 function selectedMode(board, flags) {
-  if (flags.has('--local') && flags.has('--jev')) {
-    throw Error('Choose either --local or --jev');
+  const chosen = ['--local', '--jev', '--gemini'].filter((flag) => flags.has(flag));
+  if (chosen.length > 1) {
+    throw Error('Choose only one of --local, --jev, or --gemini');
   }
-  if (flags.has('--local')) return 'local';
-  if (flags.has('--jev')) return 'jev';
-  return board.mode === 'jev' ? 'jev' : 'local';
+  if (chosen.length === 1) return chosen[0].slice(2);
+  return ['jev', 'gemini'].includes(board.mode) ? board.mode : 'local';
 }
 
 function git(args, cwd = root) {
@@ -385,7 +385,7 @@ async function dryRunTask(id, { flags, values }) {
     throw Error(`Task #${item.id} has no assigned agent`);
   }
   const mode = selectedMode(board, flags);
-  const decision = await decide(item.title, { enabled: mode === 'jev' });
+  const decision = await decide(item.title, { provider: mode });
   const suggested = hints(root, item.title);
   const branch = `adt/task-${item.id}-<suffix>`;
   const work = path.join(worktreesDir, `adt-task-${item.id}-<suffix>`);
@@ -482,7 +482,7 @@ async function launchTask(id, { flags, values }) {
     fs.mkdirSync(path.dirname(work), { recursive: true });
     git(['worktree', 'add', '-b', branch, work, 'HEAD']);
 
-    const decision = await decide(taskSnapshot.title, { enabled: mode === 'jev' });
+    const decision = await decide(taskSnapshot.title, { provider: mode });
     const useScout = flags.has('--scout') || (flags.has('--auto-scout') && Boolean(decision.scout));
     const scout = useScout ? await scoutPaths(work, taskSnapshot.title) : null;
     const suggested = scout ? scout.paths.join('\n').slice(0, 2400) : hints(work, taskSnapshot.title);
@@ -642,6 +642,9 @@ function runDoctor(flags) {
   const hasJevKey = Boolean(process.env.TYPESAFE_API_KEY);
   addCheck('TYPESAFE_API_KEY', hasJevKey, hasJevKey ? 'set (value hidden)' : 'not set (required only for Jev mode)');
 
+  const hasGeminiKey = Boolean(process.env.GEMINI_API_KEY);
+  addCheck('GEMINI_API_KEY', hasGeminiKey, hasGeminiKey ? 'set (value hidden)' : 'not set (required only for Gemini Decision 2 mode)');
+
   const hasLock = fs.existsSync(lockFile);
   if (hasLock) {
     const info = readLockInfo();
@@ -658,7 +661,7 @@ function runDoctor(flags) {
     stuck.length === 0,
     stuck.length === 0 ? 'none' : `${stuck.length} in progress: #${stuck.map((t) => t.id).join(', #')}`,
   );
-  addCheck('mode', true, board.mode === 'jev' ? 'jev' : 'local');
+  addCheck('mode', true, ['jev', 'gemini'].includes(board.mode) ? board.mode : 'local');
   addCheck('gate', true, board.gate || '(none)');
 
   if (flags.has('--json')) {
@@ -831,10 +834,28 @@ function startDashboard(values) {
   const templatePath = path.join(TOOLKIT_DIR, 'dashboard.html');
   const page = fs.readFileSync(templatePath, 'utf8').replace('__TOKEN__', token);
 
+  const installedAgents = Object.fromEntries(
+    VALID_AGENTS.map((agent) => [agent, commandExists(agent)]),
+  );
+
   const sendJson = (res, status, payload) => {
     res.statusCode = status;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(payload));
+  };
+
+  const readJsonBody = async (req, res) => {
+    const chunks = [];
+    let bytes = 0;
+    for await (const chunk of req) {
+      bytes += chunk.length;
+      if (bytes > 64_000) {
+        sendJson(res, 413, { error: 'Request too large' });
+        return null;
+      }
+      chunks.push(chunk);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   };
 
   const server = http.createServer(async (req, res) => {
@@ -857,7 +878,15 @@ function startDashboard(values) {
       }
 
       if (req.method === 'GET' && req.url === '/api/board') {
-        return sendJson(res, 200, readBoard());
+        const board = readBoard();
+        return sendJson(res, 200, {
+          ...board,
+          env: {
+            hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
+            hasTypesafeKey: Boolean(process.env.TYPESAFE_API_KEY),
+            agents: installedAgents,
+          },
+        });
       }
 
       const logsMatch = req.method === 'GET' && req.url?.match(/^\/api\/task\/(\d+)\/logs$/);
@@ -869,20 +898,64 @@ function startDashboard(values) {
         return sendJson(res, 200, { id: item.id, logFile: item.logFile || null, content });
       }
 
-      if (req.method === 'POST' && req.url === '/api/task') {
-        const chunks = [];
-        let bytes = 0;
-        for await (const chunk of req) {
-          bytes += chunk.length;
-          if (bytes > 64_000) {
-            return sendJson(res, 413, { error: 'Request too large' });
-          }
-          chunks.push(chunk);
+      if (req.method === 'POST' && req.url === '/api/mode') {
+        const body = await readJsonBody(req, res);
+        if (!body) return;
+        const target = body.mode;
+        if (!['local', 'jev', 'gemini'].includes(target)) {
+          return sendJson(res, 400, { error: 'Invalid mode. Use local, jev, or gemini.' });
         }
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        const result = changeBoard((board) =>
-          body.id ? moveTask(board, body.id, body.state) : addTask(board, body.title, body.agent, body.deps),
-        );
+        if (['jev', 'gemini'].includes(target) && body.confirm !== true) {
+          return sendJson(res, 400, {
+            error: `${target} sends task descriptions to a hosted API. Confirm explicitly before enabling.`,
+          });
+        }
+        changeBoard((board) => {
+          board.mode = target;
+        });
+        return sendJson(res, 200, { mode: target });
+      }
+
+      if (req.method === 'POST' && req.url === '/api/route') {
+        const body = await readJsonBody(req, res);
+        if (!body) return;
+        const query = typeof body.query === 'string' ? body.query.trim() : '';
+        if (!query || query.length > 2_000) {
+          return sendJson(res, 400, { error: 'Provide a task description (1-2000 chars).' });
+        }
+        const board = readBoard();
+        const fallbackMode = ['jev', 'gemini'].includes(board.mode) ? board.mode : 'local';
+        const mode = body.mode && ['local', 'jev', 'gemini'].includes(body.mode) ? body.mode : fallbackMode;
+        const decision = await decide(query, { provider: mode });
+        let files = [];
+        try {
+          files = context(root, query, { limit: 6 });
+        } catch {
+          files = [];
+        }
+        return sendJson(res, 200, { mode, decision, files });
+      }
+
+      if (req.method === 'POST' && req.url === '/api/task') {
+        const body = await readJsonBody(req, res);
+        if (!body) return;
+        const result = changeBoard((board) => {
+          if (body.id) {
+            if (body.agent !== undefined && body.state === undefined) {
+              const item = getTask(board, body.id);
+              if (!['Backlog', 'Ready'].includes(item.state)) {
+                throw Error(`Task #${item.id} must be Backlog or Ready to reassign`);
+              }
+              if (body.agent !== '' && !VALID_AGENTS.includes(body.agent)) {
+                throw Error(`Invalid agent "${body.agent}"`);
+              }
+              item.agent = body.agent;
+              return item;
+            }
+            return moveTask(board, body.id, body.state);
+          }
+          return addTask(board, body.title, body.agent, body.deps);
+        });
         return sendJson(res, 200, result);
       }
 
@@ -915,8 +988,8 @@ Tasks & agents:
   adt agent assign <id> <codex|claude|pi>
 
 Execution & inspection:
-  adt run <id|--parallel> --yes [--jev|--local] [--scout|--auto-scout] [--gate CMD|--no-gate] [--timeout SEC]
-  adt run <id> --dry-run [--jev|--local] [--scout|--auto-scout] [--gate CMD|--no-gate]
+  adt run <id|--parallel> --yes [--local|--jev|--gemini] [--scout|--auto-scout] [--gate CMD|--no-gate] [--timeout SEC]
+  adt run <id> --dry-run [--local|--jev|--gemini] [--scout|--auto-scout] [--gate CMD|--no-gate]
   adt logs <id> [--tail 80]
   adt diff <id> [--stat]
   adt cancel <id>
@@ -924,12 +997,12 @@ Execution & inspection:
   adt clean [--all] [--yes] [--force]
 
 Configuration & context:
-  adt mode [show|local|jev --yes]
+  adt mode [show|local|jev --yes|gemini --yes]
   adt gate [show|set <command>|clear]
   adt memory set <notes>
   adt memory show
   adt context <query> [--limit 8] [--json]
-  adt route <query> [--jev|--local] [--json]
+  adt route <query> [--local|--jev|--gemini] [--json]
   adt scout <query> --yes [--json]`);
 }
 
@@ -1026,16 +1099,19 @@ async function main() {
   } else if (cmd === 'mode') {
     if (sub === undefined || sub === 'show') {
       console.log(selectedMode(readBoard(), flags));
-    } else if (['local', 'jev'].includes(sub)) {
+    } else if (['local', 'jev', 'gemini'].includes(sub)) {
       if (sub === 'jev' && !flags.has('--yes')) {
         throw Error('Jev sends task descriptions to a hosted, potentially billable service. Pass --yes to enable it.');
+      }
+      if (sub === 'gemini' && !flags.has('--yes')) {
+        throw Error('Gemini Decision 2 sends task descriptions to Google AI (free-tier content may be used to improve products). Pass --yes to enable it.');
       }
       changeBoard((board) => {
         board.mode = sub;
       });
       console.log(`Project mode: ${sub}`);
     } else {
-      throw Error('Use: adt mode [show|local|jev --yes]');
+      throw Error('Use: adt mode [show|local|jev --yes|gemini --yes]');
     }
   } else if (cmd === 'gate') {
     if (sub === undefined || sub === 'show') {
@@ -1062,7 +1138,7 @@ async function main() {
     else console.table(results);
   } else if (cmd === 'route') {
     const query = [sub, ...rest].filter(Boolean).join(' ');
-    const decision = await decide(query, { enabled: selectedMode(readBoard(), flags) === 'jev' });
+    const decision = await decide(query, { provider: selectedMode(readBoard(), flags) });
     console.log(flags.has('--json') ? JSON.stringify(decision, null, 2) : decision);
   } else if (cmd === 'scout') {
     if (!flags.has('--yes')) {
